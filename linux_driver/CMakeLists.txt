@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(beast_linux LANGUAGES CXX)
+include(CTest)
+add_subdirectory(swerve)
+option(BUILD_LEGACY "Also build the original motor tools (requires iceoryx)" OFF)
+if(BUILD_LEGACY)
+    include(Legacy.cmake)
+endif()

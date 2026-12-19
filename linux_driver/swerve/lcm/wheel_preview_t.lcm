@@ -1,0 +1,11 @@
+struct wheel_preview_t {
+    int64_t seq;
+    int32_t armed;
+    double length;
+    double width;
+    double vx;
+    double vy;
+    double wz;
+    double angle[4];
+    double rpm[4];
+}

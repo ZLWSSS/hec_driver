@@ -1,0 +1,12 @@
+struct chassis_cmd_t {
+    double vx;
+    double vy;
+    double wz;
+}
+
+struct chassis_state_t {
+    int32_t angle_inc[4];
+    int32_t speed_raw[4];
+    int32_t samples[4];
+    int32_t ready[4];
+}

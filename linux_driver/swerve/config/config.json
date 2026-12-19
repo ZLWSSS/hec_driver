@@ -1,0 +1,21 @@
+{
+  "wheelbase_m": 0.610,
+  "track_m": 0.330,
+  "diameter_m": 0.1397,
+  "drive_ratio": 1,
+  "max_rpm": 300,
+  "preview_max_rpm": 300,
+  "normal_fraction": 0.2,
+  "yaw_rad_s": [1.0, 2.0],
+  "steer_max_deg_s": 180,
+  "filter_tau_s": 0.14,
+  "mechanical_limit_deg": 170,
+  "end_clearance_deg": 2,
+  "flip_confirm_s": 0.10,
+  "mount_deg": [0, 0, 0, 0],
+  "center_inc": [0, 0, 0, 0],
+  "steer_sign": [1, 1, 1, 1],
+  "drive_sign": [-1, 1, -1, 1],
+  "axes": [1, 0, 3],
+  "buttons": [4, 5, 1]
+}

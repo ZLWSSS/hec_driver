@@ -1,0 +1,98 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BEAST · 四舵轮实时预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1119;color:#e9f1fa;font:14px "Segoe UI","Microsoft YaHei",sans-serif;--green:#53e6b2;--blue:#62baff;--gold:#ffba61;--dim:#95a8bf}
+main{max-width:1440px;margin:auto;padding:0 3vw}header,footer,.row,.legend{display:flex;align-items:center;justify-content:space-between;gap:14px}header{height:78px;border-bottom:1px solid #253341}b,em,code,strong{font-family:Consolas,monospace;font-style:normal}header b{font:bold italic 24px Arial;letter-spacing:1px;color:var(--green)}h1{font-size:18px;margin:0;font-weight:600}.muted,footer{color:var(--dim)}#status{color:var(--green);border:1px solid currentColor;padding:5px 12px;border-radius:20px;font-size:13px}
+section{display:grid;grid-template-columns:minmax(0,1fr) 324px;gap:22px;margin:22px 0}
+figure,aside{margin:0;border:1px solid #273443;border-radius:14px;background:#101a26;overflow:hidden}figure{position:relative;background:radial-gradient(ellipse at center,#172a38,#0e1823 77%);display:flex;flex-direction:column;justify-content:center}
+canvas{width:100%;height:clamp(480px,calc(100vh - 225px),840px);display:block}
+.legend{justify-content:center;flex-wrap:wrap;padding:13px 6px;border-top:1px solid #273443;gap:20px;color:#bdd0e0;font-size:13px}.legend b{font-size:19px;vertical-align:middle}
+aside{padding:23px;display:flex;flex-direction:column;justify-content:space-between;gap:18px}
+h2{font-size:15px;margin:0 0 14px;font-weight:600}#arm{font-size:13px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:12px 0;text-align:right;border-bottom:1px solid #253341}td:first-child,th:first-child{text-align:left}th{font-size:12px;color:var(--dim);font-weight:400}td em{color:var(--dim);margin-right:6px}td b{font-size:17px}td:last-child b{color:var(--green)}.vel{display:flex;justify-content:space-between;margin:8px 0;color:#b5c7da;align-items:baseline}.vel strong{font-size:22px;color:var(--blue)}.vel small{display:inline-block;width:42px;text-align:right}#wz{color:var(--gold)}
+.hint{padding:13px;background:#192838;border-radius:8px;line-height:1.9;color:#c7d8ea;font-size:13px}kbd{font:bold 12px Consolas;color:#e0ebf8;border:1px solid #627489;border-radius:4px;padding:1px 4px}footer{font-size:12px;flex-wrap:wrap;padding-bottom:16px}
+@media(max-width:840px){section{grid-template-columns:1fr}canvas{height:min(82vw,560px)}header b,#hz{display:none}h1{font-size:16px}aside{padding:16px}.legend{gap:9px;font-size:12px}}
+</style>
+<main>
+<header><div class="row"><b>BEAST</b><h1>四舵轮实时预览</h1></div><div class="row"><code id="hz" class="muted"></code><span id="status">等待 LCM</span></div></header>
+<section><figure><canvas id="view"></canvas>
+<div class="legend"><span><b style="color:white">△</b> 转向朝向</span><span><b style="color:var(--green)">➜</b> 车轮滚动</span><span><b style="color:var(--blue)">➜</b> 平移指令</span><span><b style="color:var(--gold)">↺</b> 自转指令</span></div></figure>
+<aside><div><div class="row"><h2>手柄输入</h2><span id="arm" class="muted"></span></div>
+<div class="vel">前进 Vx<span><strong id="vx"></strong><small>m/s</small></span></div>
+<div class="vel">左移 Vy<span><strong id="vy"></strong><small>m/s</small></span></div>
+<div class="vel">逆时针 ω<span><strong id="wz"></strong><small>rad/s</small></span></div></div>
+<div><h2>四轮运动模拟</h2><table><thead><tr><th>轮位</th><th>转角 °</th><th>转速 rpm</th></tr></thead><tbody id="wheels"></tbody></table></div>
+<div class="hint">摇杆回中，按住 <kbd>LB</kbd> 后操作<br>左杆平移　右杆左右旋转<br><kbd>RB</kbd> 加速　<kbd>B</kbd> 或松开 <kbd>LB</kbd> 归零</div>
+<div class="row muted"><span>轴距 × 轮距</span><code id="size">—</code></div></aside></section>
+<footer><span>仅预览解算指令 · 不驱动电机 · 箭头长度按速度缩放</span><code id="src">SWERVE_PREVIEW</code></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id),canvas=$('view'),c=canvas.getContext('2d'),pi=Math.PI;
+const tags=['FL','FR','RL','RR'],names=['左前','右前','左后','右后'],green='#53e6b2',blue='#62baff',gold='#ffba61';
+tags.forEach((t,i)=>$('wheels').insertAdjacentHTML('beforeend','<tr><td><em>'+t+'</em>'+names[i]+'</td><td><b id="a'+i+'"></b></td><td><b id="r'+i+'"></b></td></tr>'));
+let data=null,last=0,prev=performance.now(),ui=-200,phase=[0,0,0,0],angles=[0,0,0,0];
+const stream=new EventSource('/live');
+stream.onmessage=e=>{data=JSON.parse(e.data);last=performance.now()};stream.onerror=()=>data=null;
+function num(v,n){return Math.abs(v)<0.5*10**(-n)?(0).toFixed(n):(v>0?'+':'')+v.toFixed(n)}
+function info(m){
+ $('status').textContent=m?'●  LCM 在线':'●  等待数据';$('status').style.color=m?green:gold;
+ $('hz').textContent=m?m.hz.toFixed(1)+' Hz':'— Hz';
+ $('src').textContent=m?m.source+'  /  SWERVE_PREVIEW  /  #'+m.seq:'SWERVE_PREVIEW';
+ $('arm').textContent=!m?'已断开':m.armed?'● 遥控中':'等待 LB';$('arm').style.color=m?.armed?green:'#95a8bf';
+ $('size').textContent=m?Math.round(m.length*1000)+' × '+Math.round(m.width*1000)+' mm':'—';
+ for(const k of ['vx','vy','wz'])$(k).textContent=m?num(m[k],3):'—';
+ for(let i=0;i<4;i++){$('a'+i).textContent=m?num(m.angle[i]*180/pi,1):'—';$('r'+i).textContent=m?num(m.rpm[i],2):'—'}
+}
+function line(x,y,u,v,color,w=1){c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.strokeStyle=color;c.lineWidth=w;c.stroke()}
+function box(x,y,w,h,r,fill,stroke){c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=fill;c.fill();if(stroke){c.strokeStyle=stroke;c.lineWidth=1.5;c.stroke()}}
+function text(t,x,y,size,color){c.font='bold '+size+'px Consolas, "Microsoft YaHei"';c.fillStyle=color;c.textAlign='center';c.fillText(t,x,y)}
+function tip(x,y,a,col){c.save();c.translate(x,y);c.rotate(a);c.beginPath();c.moveTo(0,0);c.lineTo(-18,-9);c.lineTo(-15,0);c.lineTo(-18,9);c.closePath();c.fillStyle=col;c.fill();c.restore()}
+function arrow(y,len,col){line(0,y,0,y-len+10,col,5);tip(0,y-len,-pi/2,col)}
+function wheel(x,y,i,m,dt){
+ let rpm=m?m.rpm[i]:0;
+ if(m)angles[i]=m.angle[i];
+ phase[i]=(phase[i]+rpm*dt*2*pi/60)%(2*pi);
+ c.save();c.translate(x,y);c.rotate(-angles[i]);
+ box(-28,-47,56,94,11,'#060d15','#697f95');
+ c.save();c.beginPath();c.roundRect(-23,-41,46,82,8);c.clip();
+ for(let j=0;j<10;j++){
+   let a=phase[i]+j*2*pi/10,front=Math.cos(a);if(front<=0)continue;
+   let v=-43*Math.sin(a),col=j===0?'#9cb6ce':'#33475b';
+   line(-22,v,0,v+5*front,col,6*front);line(22,v,0,v+5*front,col,6*front)
+ }c.restore();
+ line(-25,-32,-25,32,'#b2c6d8',2);line(25,-32,25,32,'#b2c6d8',2);
+ c.beginPath();c.moveTo(-9,-33);c.lineTo(0,-44);c.lineTo(9,-33);c.closePath();c.fillStyle='white';c.fill();
+ box(-20,-11,40,22,6,'#182837','#68829a');text(tags[i],0,5,15,'#ecf5ff');
+ if(Math.abs(rpm)>.001){if(rpm<0)c.rotate(pi);arrow(-50,25+Math.min(1,Math.abs(rpm)/300)*58,green)}
+ c.restore()
+}
+function draw(now){
+ let m=data&&now-last<320?data:null,dt=Math.min(.07,(now-prev)/1000);prev=now;
+ if(now-ui>90){info(m);ui=now}
+ let W=canvas.clientWidth,H=canvas.clientHeight,dpr=devicePixelRatio;
+ if(canvas.width!==Math.round(W*dpr)||canvas.height!==Math.round(H*dpr)){canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr)}
+ c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);
+ let scale=Math.min(W/670,H/657);c.translate(W/2,H/2);c.scale(scale,scale);
+ let x=158,y=158;if(m){let l=Math.max(m.width,m.length);x*=m.width/l;y*=m.length/l}
+ for(let i=-25;i<=25;i++){line(i*32,-700,i*32,700,'#98bcdc0d');line(-950,i*32,950,i*32,'#98bcdc0d')}
+ c.setLineDash([5,7]);line(0,-280,0,280,'#46647a');line(-310,0,310,0,'#46647a');c.setLineDash([]);
+ text('车头  +X',0,-282,17,'#a5bed3');tip(0,-265,-pi/2,'#a5bed3');text('+Y',-289,-10,16,'#91abc1');
+ box(-x+16,-y-16,2*x-32,2*y+32,30,'#182838','#526c83');
+ box(-x+39,-y+7,2*x-78,2*y-14,20,'#101d2a','#30465b');
+ for(let i=0;i<4;i++){let s=i%2?1:-1,t=i<2?-1:1;
+ line(s*(x-46),t*(y-41),s*x,t*y,'#456078',14);
+ box(s*(x-45)-5,t*(y-41)-5,10,10,5,'#a7bbce')}
+ box(-42,-y-16,84,5,2,blue);
+ for(let r of [40,80,102]){c.beginPath();c.arc(0,0,r,0,2*pi);c.strokeStyle='#2a4357';c.lineWidth=1;c.stroke()}
+ line(-97,0,97,0,'#345267');line(0,-97,0,97,'#345267');
+ let v=m?Math.hypot(m.vx,m.vy):0;
+ if(m&&Math.abs(m.wz)>.0001){let s=Math.sign(m.wz),a=-pi/2,b=a-s*(.6+Math.min(1,Math.abs(m.wz)/2)*4.5);
+ c.beginPath();c.arc(0,0,102,a,b,s>0);c.strokeStyle=gold;c.lineWidth=5;c.stroke();tip(102*Math.cos(b),102*Math.sin(b),b-s*pi/2,gold)}
+ if(v>.0001){c.save();c.rotate(-Math.atan2(m.vy,m.vx));arrow(0,40+Math.min(1,v/2.2)*52,blue);c.restore()}
+ box(-6,-6,12,12,6,blue);
+ if(!v&&(!m||!m.wz))text(!m?'离线':m.rpm.some(r=>Math.abs(r)>.001)?'减速中':'静止',0,28,14,'#9cb6ce');
+ for(let i=0;i<4;i++)wheel(i%2?x:-x,i<2?-y:y,i,m,dt);
+ requestAnimationFrame(draw)
+}
+requestAnimationFrame(draw)
+</script></html>

@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.16)
+project(beast_swerve LANGUAGES CXX)
+include(CTest)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(LCM REQUIRED IMPORTED_TARGET lcm)
+pkg_check_modules(USB REQUIRED IMPORTED_TARGET libusb-1.0)
+pkg_check_modules(JSON REQUIRED IMPORTED_TARGET json-c)
+find_program(LCM_GEN lcm-gen)
+if(NOT LCM_GEN)
+    message(FATAL_ERROR "lcm-gen not found")
+endif()
+
+set(gen ${CMAKE_CURRENT_BINARY_DIR}/generated)
+set(messages ${gen}/chassis_cmd_t.hpp ${gen}/chassis_state_t.hpp ${gen}/wheel_preview_t.hpp)
+add_custom_command(OUTPUT ${messages}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${gen}
+    COMMAND ${LCM_GEN} -x --cpp-hpath=${gen} lcm/swerve.lcm lcm/wheel_preview_t.lcm
+    DEPENDS lcm/swerve.lcm lcm/wheel_preview_t.lcm
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} VERBATIM)
+
+add_library(swerve_core src/kinematics.cpp src/gamepad.cpp src/usb.cpp)
+target_include_directories(swerve_core PUBLIC include)
+target_compile_features(swerve_core PUBLIC cxx_std_17)
+target_compile_options(swerve_core PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(swerve_core PRIVATE PkgConfig::JSON PkgConfig::USB)
+add_executable(swerve src/main.cpp ${messages})
+target_include_directories(swerve SYSTEM PRIVATE ${gen})
+target_compile_options(swerve PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(swerve PRIVATE swerve_core PkgConfig::LCM)
+configure_file(config/config.json config/config.json COPYONLY)
+if(BUILD_TESTING)
+    add_executable(swerve_test tests/test.cpp)
+    target_link_libraries(swerve_test PRIVATE swerve_core)
+    add_test(NAME swerve_test COMMAND swerve_test)
+endif()
